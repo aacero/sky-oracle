@@ -4,6 +4,8 @@ A fast, lightweight, standalone Progressive Web App (PWA) and Android app for st
 
 Provides dynamic dark-sky observing forecasts, NOAA/Meeus solar twilight timelines, Meeus lunar phases, and NASA JPL naked-eye planetary ephemeris with IAU constellation tracking.
 
+*Part of [The Lapsed Academic's Workbench](https://aacero.github.io/blog/) — practical notes on astronomy, Linux, chess tooling, and local-first software.*
+
 <div align="center">
 
 [![Add to Obtainium](https://raw.githubusercontent.com/ImranR98/apps.obtainium.imranr.dev/main/assets/graphics/badge_obtainium.png)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.lapsedacademics.skyoracle%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Faacero%2Fsky-oracle%22%2C%22author%22%3A%22aacero%22%2C%22name%22%3A%22SkyOracle%22%7D)
