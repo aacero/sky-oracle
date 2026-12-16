@@ -15,8 +15,9 @@
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <link rel="apple-touch-icon" href="./icon.svg" />
 
-    <!-- Canonical URL -->
+    <!-- Canonical URL & Sitemap -->
     <link rel="canonical" href="https://aacero.github.io/sky-oracle/" />
+    <link rel="sitemap" href="./sitemap.xml" />
 
     <!-- Open Graph & Social Cards -->
     <meta property="og:type" content="website" />
@@ -29,10 +30,44 @@
     <meta name="twitter:description" content="Astronomical observing forecast, solar twilights, photorealistic moon phase, and naked-eye planet ephemeris." />
     <meta name="twitter:image" content="https://aacero.github.io/sky-oracle/feature-graphic.png" />
 
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "SkyOracle",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Web, Android",
+        "url": "https://aacero.github.io/sky-oracle/",
+        "description": "Astronomical observing forecast, NOAA/Meeus solar twilight timelines, moon phase, meteor showers, and NASA JPL naked-eye planet ephemeris.",
+        "image": "https://aacero.github.io/sky-oracle/feature-graphic.png",
+        "author": {
+          "@type": "Person",
+          "name": "Tony Acero",
+          "url": "https://github.com/aacero"
+        }
+      }
+    </script>
+
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body class="bg-[#0d1117] text-[#e6edf3] min-h-screen flex flex-col antialiased selection:bg-[#58a6ff]/30">
-    <div id="app" class="flex-1 flex flex-col max-w-5xl mx-auto w-full px-3 sm:px-6 py-4 sm:py-6"></div>
+    <div id="app" class="flex-1 flex flex-col max-w-5xl mx-auto w-full px-3 sm:px-6 py-4 sm:py-6">
+      <header class="flex items-center gap-3 pb-5 border-b border-[#30363d]">
+        <img src="./icon.svg" alt="SkyOracle Logo" class="w-10 h-10 rounded-xl shadow-lg border border-[#30363d] shrink-0" />
+        <div>
+          <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-[#e6edf3]">SkyOracle — Stargazing Forecast &amp; Ephemeris</h1>
+          <p class="text-xs text-[#8b949e]">Astronomical observing forecast, NOAA/Meeus solar twilights, moon phase, and naked-eye planet ephemeris.</p>
+        </div>
+      </header>
+      <main class="py-6 text-sm text-[#8b949e] space-y-3">
+        <p>Loading SkyOracle dark-sky observing conditions, twilight timelines, lunar phase, meteor showers, and planetary visibility for your location…</p>
+        <nav aria-label="SkyOracle links" class="flex gap-4 text-xs">
+          <a href="./releases.html" class="text-[#58a6ff] hover:underline">Release Notes</a>
+          <a href="./privacy.html" class="text-[#58a6ff] hover:underline">Privacy Policy</a>
+          <a href="https://aacero.github.io/blog/" class="text-[#58a6ff] hover:underline">Blog</a>
+        </nav>
+      </main>
+    </div>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>
