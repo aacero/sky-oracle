@@ -50,3 +50,40 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Notify IndexNow
+        continue-on-error: true
+        env:
+          INDEXNOW_KEY: 2a2ef37bd5e59c188eee6f83f7311ce7
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error, xml.etree.ElementTree as ET
+
+          key = os.environ["INDEXNOW_KEY"]
+          tree = ET.parse("dist/sitemap.xml")
+          ns = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+          urls = [el.text.strip() for el in tree.findall(".//sm:loc", ns) if el.text]
+          if not urls:
+              raise SystemExit(0)
+
+          payload = json.dumps({
+              "host": "aacero.github.io",
+              "key": key,
+              "keyLocation": f"https://aacero.github.io/{key}.txt",
+              "urlList": urls,
+          }).encode("utf-8")
+
+          req = urllib.request.Request(
+              "https://api.indexnow.org/indexnow",
+              data=payload,
+              headers={"Content-Type": "application/json; charset=utf-8"},
+              method="POST",
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  print(f"IndexNow accepted {len(urls)} URLs (HTTP {resp.status})")
+          except urllib.error.HTTPError as e:
+              body = e.read().decode("utf-8", errors="replace")
+              print(f"IndexNow returned HTTP {e.code}: {body}")
+              raise
+          PY
