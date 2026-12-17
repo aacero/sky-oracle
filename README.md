@@ -1,22 +1,29 @@
-# SkyOracle: Stargazing Forecast & Ephemeris 🔭✨
+<div align="center">
+  <a href="https://aacero.github.io/blog/">
+    <img src="docs/media/la-owl.png" alt="The Lapsed Academic's Workbench" width="200">
+  </a>
 
-A fast, lightweight, standalone Progressive Web App (PWA) and Android app for stargazers, astronomers, and night-sky enthusiasts.
+  <h1>SkyOracle: Stargazing Forecast &amp; Ephemeris 🔭✨</h1>
+
+  <p>A fast, lightweight, standalone Progressive Web App (PWA) and Android app for stargazers, astronomers, and night-sky enthusiasts.</p>
+
+  <p><em>Part of <a href="https://aacero.github.io/blog/">The Lapsed Academic's Workbench</a> — practical notes on astronomy, Linux, chess tooling, and local-first software.</em></p>
+
+  <p>
+    <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.lapsedacademics.skyoracle%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Faacero%2Fsky-oracle%22%2C%22author%22%3A%22aacero%22%2C%22name%22%3A%22SkyOracle%22%7D"><img src="https://raw.githubusercontent.com/ImranR98/apps.obtainium.imranr.dev/main/assets/graphics/badge_obtainium.png" alt="Add to Obtainium"></a>
+    <a href="https://github.com/aacero/sky-oracle/releases/latest"><img src="https://img.shields.io/badge/Download-APK-2ea44f?style=for-the-badge&logo=android&logoColor=white" alt="Download APK"></a>
+    <a href="https://aacero.github.io/sky-oracle/"><img src="https://img.shields.io/badge/Web_PWA-Launch-blueviolet?style=for-the-badge&logo=pwa&logoColor=white" alt="Launch Web App"></a>
+  </p>
+
+  <p>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
+    <a href="https://github.com/aacero/sky-oracle/releases"><img src="https://img.shields.io/github/v/release/aacero/sky-oracle" alt="GitHub Release"></a>
+    <a href="https://github.com/aacero/sky-oracle/releases"><img src="https://img.shields.io/badge/Komi_Store-Auto--Indexed-blue?logo=github&logoColor=white" alt="Komi Store"></a>
+    <a href="https://aacero.github.io/blog/"><img src="https://img.shields.io/badge/Blog-The%20Lapsed%20Academic's%20Workbench-58a6ff" alt="Blog"></a>
+  </p>
+</div>
 
 Provides dynamic dark-sky observing forecasts, NOAA/Meeus solar twilight timelines, Meeus lunar phases, and NASA JPL naked-eye planetary ephemeris with IAU constellation tracking.
-
-*Part of [The Lapsed Academic's Workbench](https://aacero.github.io/blog/) — practical notes on astronomy, Linux, chess tooling, and local-first software.*
-
-<div align="center">
-
-[![Add to Obtainium](https://raw.githubusercontent.com/ImranR98/apps.obtainium.imranr.dev/main/assets/graphics/badge_obtainium.png)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.lapsedacademics.skyoracle%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Faacero%2Fsky-oracle%22%2C%22author%22%3A%22aacero%22%2C%22name%22%3A%22SkyOracle%22%7D)
-[![Download APK](https://img.shields.io/badge/Download-APK-2ea44f?style=for-the-badge&logo=android&logoColor=white)](https://github.com/aacero/sky-oracle/releases/latest)
-[![Launch Web App](https://img.shields.io/badge/Web_PWA-Launch-blueviolet?style=for-the-badge&logo=pwa&logoColor=white)](https://aacero.github.io/sky-oracle/)
-
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![GitHub Release](https://img.shields.io/github/v/release/aacero/sky-oracle)](https://github.com/aacero/sky-oracle/releases)
-[![Komi Store](https://img.shields.io/badge/Komi_Store-Auto--Indexed-blue?logo=github&logoColor=white)](https://github.com/aacero/sky-oracle/releases)
-
-</div>
 
 ---
 
