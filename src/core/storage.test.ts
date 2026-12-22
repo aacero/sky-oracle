@@ -11,8 +11,12 @@ import {
   loadRecents,
   loadCardOrder,
   saveCardOrder,
+  loadLimitingMag,
+  saveLimitingMag,
+  clampLimitingMag,
   DEFAULT_LOCATION,
-  DEFAULT_CARD_ORDER
+  DEFAULT_CARD_ORDER,
+  DEFAULT_LIMITING_MAG
 } from './storage.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -111,6 +115,26 @@ describe('Storage, HTML Escaping & Hygiene Invariants', () => {
 
       store.set('skyoracle_card_order', 'not-valid-json');
       expect(loadCardOrder()).toEqual(DEFAULT_CARD_ORDER);
+    });
+  });
+
+  describe('loadLimitingMag(), saveLimitingMag() & clampLimitingMag()', () => {
+    it('defaults to 6.0 and persists valid values rounded to 0.1 mag', () => {
+      expect(loadLimitingMag()).toBe(DEFAULT_LIMITING_MAG);
+      saveLimitingMag(4.36);
+      expect(loadLimitingMag()).toBe(4.4);
+    });
+
+    it('clamps out-of-range and invalid limiting magnitudes safely', () => {
+      expect(clampLimitingMag(0.5)).toBe(2.0);
+      expect(clampLimitingMag(9.9)).toBe(6.0);
+      expect(clampLimitingMag(Number.NaN)).toBe(DEFAULT_LIMITING_MAG);
+      saveLimitingMag(1.0);
+      expect(loadLimitingMag()).toBe(2.0);
+      saveLimitingMag(8.0);
+      expect(loadLimitingMag()).toBe(6.0);
+      store.set('skyoracle_limiting_mag', 'garbage');
+      expect(loadLimitingMag()).toBe(DEFAULT_LIMITING_MAG);
     });
   });
 

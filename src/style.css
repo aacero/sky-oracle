@@ -57,9 +57,64 @@ body.overflow-hidden {
 
 #planetModalOverlay,
 #searchModalOverlay,
-#tourModalOverlay {
+#tourModalOverlay,
+#skyDomeOverlay {
   overscroll-behavior: contain;
+}
+
+#planetModalOverlay,
+#searchModalOverlay,
+#tourModalOverlay {
   touch-action: pan-y;
+}
+
+#skyDomeOverlay {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  padding-top: var(--sat);
+  padding-bottom: var(--sab);
+  padding-left: var(--sal);
+  padding-right: var(--sar);
+}
+
+/* Limiting Magnitude Slider */
+.mag-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  background: linear-gradient(to right, rgba(251, 191, 36, 0.25), rgba(56, 189, 248, 0.55));
+  border-radius: 9999px;
+  border: 1px solid rgba(48, 54, 61, 0.85);
+  outline: none;
+  cursor: pointer;
+}
+
+.mag-slider:focus-visible {
+  border-color: #fbbf24;
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.35);
+}
+
+.mag-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fbbf24;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.65);
+  cursor: pointer;
+}
+
+.mag-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fbbf24;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.65);
+  cursor: pointer;
 }
 
 /* Starfield Planet Modal Responsive 3-Area Grid */

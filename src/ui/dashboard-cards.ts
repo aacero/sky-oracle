@@ -163,7 +163,16 @@ export function renderPlanetsCard(targets: PlanetInfo[], moon: MoonInfo | null):
           ${renderDragHandle('planets')}
           <span>🪐</span> ${t('planets.title').toUpperCase()}
         </h3>
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
+          <button
+            id="btnOpenSkyDomeFromPlanets"
+            type="button"
+            class="inline-flex items-center gap-1.5 text-[11px] font-bold text-sky-300 hover:text-white bg-sky-500/15 hover:bg-sky-500/25 px-2.5 py-0.5 rounded-full border border-sky-400/35 transition cursor-pointer"
+            title="${t('sky_dome.button_tip')}"
+          >
+            <span>🌌</span>
+            <span>${t('sky_dome.button')}</span>
+          </button>
           <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-400 bg-amber-400/10 px-2.5 py-0.5 rounded-full border border-amber-400/20" title="${t('planets.amber_badge')}">
             <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
             ${t('planets.amber_badge')}

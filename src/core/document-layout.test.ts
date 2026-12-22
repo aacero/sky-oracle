@@ -5,6 +5,7 @@ import ts from 'typescript';
 import { Window } from 'happy-dom';
 import { t } from './i18n.ts';
 import { renderDraggableDashboardCards } from '../ui/dashboard-cards.ts';
+import { renderSkyDomeModal, renderLimitingMagControl } from '../ui/sky-dome-modal.ts';
 
 const mainFilePath = path.resolve(__dirname, '../main.ts');
 const mainSrc = fs.readFileSync(mainFilePath, 'utf8');
@@ -451,7 +452,37 @@ describe('Document Structure & Layout Regressions', () => {
         reconstructHtml(getTemplateNodes(renderNode)[0]),
         reconstructHtml(getTemplateNodes(planetNode)[0]),
         reconstructHtml(getTemplateNodes(tourNode)[0]),
-        reconstructHtml(getTemplateNodes(searchNode)[0])
+        reconstructHtml(getTemplateNodes(searchNode)[0]),
+        renderLimitingMagControl(6.0, 'starfieldMagSlider', 'starfieldMagValue', 'btnStarfieldMagPreset', true),
+        renderSkyDomeModal({
+          mode: 'horizon',
+          azCenterDeg: 180,
+          limitingMag: 5.5,
+          showConstellations: true,
+          showLabels: true,
+          showGrid: true,
+          showRadiants: true,
+          controlsCollapsed: false,
+          timeOffsetHours: 0,
+          effectiveDate: new Date('2026-12-22T03:00:00Z'),
+          locationPlace: 'St. Augustine, FL',
+          starCount: 350,
+          selectedTarget: {
+            type: 'planet',
+            key: 'jupiter',
+            name: 'Jupiter',
+            symbol: '♃',
+            ra: 145,
+            dec: 14,
+            alt: 42,
+            az: 135,
+            azCompass: 'SE',
+            px: 400,
+            py: 300,
+            isBelowHorizon: false
+          },
+          isFullscreen: false
+        })
       ].join('\n');
 
       win.document.body.innerHTML = fullHtml;

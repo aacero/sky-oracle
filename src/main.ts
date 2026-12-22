@@ -26,6 +26,9 @@ import {
   saveTempUnit,
   loadCardOrder,
   saveCardOrder,
+  loadLimitingMag,
+  saveLimitingMag,
+  clampLimitingMag,
   escapeHtml,
   SavedLocation,
   DraggableCardId
@@ -64,6 +67,17 @@ import {
   MeteorCardData
 } from './core/meteors.ts';
 
+import {
+  renderSkyDome,
+  hitTestSkyDome,
+  normalizeDeg360,
+  SkyDomeMode,
+  SkyDomeStar,
+  SkyDomeBody,
+  SkyDomeRadiant,
+  SelectedSkyDomeTarget
+} from './core/skyDome.ts';
+import { renderSkyDomeModal, renderLimitingMagControl } from './ui/sky-dome-modal.ts';
 import { drawMoonCanvas } from './ui/moon-canvas.ts';
 import {
   getLocalizedVerdict,
@@ -76,7 +90,7 @@ import { renderDraggableDashboardCards, attachCardDragHandlers } from './ui/dash
 import { renderSearchResultsList, renderSearchModal } from './ui/search-modal.ts';
 import { getTourSlides, renderTourModal } from './ui/tour-modal.ts';
 
-export const APP_VERSION = '1.0.22';
+export const APP_VERSION = '1.0.23';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -120,9 +134,20 @@ interface AppState {
   starfieldShowLabels: boolean;
   starfieldShowLines: boolean;
   starfieldFovDeg: number;
+  limitingMag: number;
   starfieldTimeOffsetHours: number;
   starfieldTimeAnchorHours: number;
   starfieldSelectedTarget: SelectedStarfieldTarget | null;
+  skyDomeOpen: boolean;
+  skyDomeMode: SkyDomeMode;
+  skyDomeAzCenterDeg: number;
+  skyDomeShowConstellations: boolean;
+  skyDomeShowLabels: boolean;
+  skyDomeShowGrid: boolean;
+  skyDomeShowRadiants: boolean;
+  skyDomeControlsCollapsed: boolean;
+  skyDomeTimeOffsetHours: number;
+  skyDomeSelectedTarget: SelectedSkyDomeTarget | null;
   loading: boolean;
   error: string | null;
   searchOpen: boolean;
@@ -152,9 +177,20 @@ const state: AppState = {
   starfieldShowLabels: true,
   starfieldShowLines: false,
   starfieldFovDeg: 10,
+  limitingMag: loadLimitingMag(),
   starfieldTimeOffsetHours: 0,
   starfieldTimeAnchorHours: 0,
   starfieldSelectedTarget: null,
+  skyDomeOpen: false,
+  skyDomeMode: 'dome',
+  skyDomeAzCenterDeg: initialLoc.lat >= 0 ? 180 : 0,
+  skyDomeShowConstellations: true,
+  skyDomeShowLabels: true,
+  skyDomeShowGrid: true,
+  skyDomeShowRadiants: true,
+  skyDomeControlsCollapsed: false,
+  skyDomeTimeOffsetHours: 0,
+  skyDomeSelectedTarget: null,
   loading: false,
   error: null,
   searchOpen: false,
@@ -338,6 +374,89 @@ let currentStarfieldResult: {
   inFieldBodies: InFieldBody[];
 } | null = null;
 
+let currentSkyDomeResult: {
+  stars: SkyDomeStar[];
+  bodies: SkyDomeBody[];
+  starCount: number;
+} | null = null;
+
+function getSkyDomeEffectiveDate(): Date {
+  if (state.skyDomeTimeOffsetHours === 0) {
+    return state.currentDate;
+  }
+  return new Date(state.currentDate.getTime() + state.skyDomeTimeOffsetHours * 3600 * 1000);
+}
+
+function getSkyDomeRadiants(): SkyDomeRadiant[] {
+  const list: SkyDomeRadiant[] = [];
+  if (state.meteors) {
+    if (state.meteors.primaryShower) {
+      const s = state.meteors.primaryShower.shower;
+      list.push({ id: s.id, name: s.name, ra: s.radiant.ra, dec: s.radiant.dec, zhr: s.peakZhr });
+    }
+    for (const os of state.meteors.otherActiveShowers) {
+      if (!list.some(item => item.id === os.shower.id)) {
+        list.push({ id: os.shower.id, name: os.shower.name, ra: os.shower.radiant.ra, dec: os.shower.radiant.dec, zhr: os.shower.peakZhr });
+      }
+    }
+    if (state.meteors.nextUpcomingShower && !list.some(item => item.id === state.meteors?.nextUpcomingShower?.shower.id)) {
+      const s = state.meteors.nextUpcomingShower.shower;
+      list.push({ id: s.id, name: s.name, ra: s.radiant.ra, dec: s.radiant.dec, zhr: s.peakZhr });
+    }
+  }
+  return list;
+}
+
+function drawSkyDome() {
+  if (!state.skyDomeOpen) return;
+  const canvas = document.getElementById('skyDomeCanvas') as HTMLCanvasElement | null;
+  if (!canvas) return;
+
+  const effectiveDate = getSkyDomeEffectiveDate();
+  const bodies = getOtherSolarBodies('', effectiveDate);
+  const radiants = getSkyDomeRadiants();
+
+  const res = renderSkyDome(canvas, {
+    mode: state.skyDomeMode,
+    lat: state.location.lat,
+    lon: state.location.lon,
+    date: effectiveDate,
+    maxMag: state.limitingMag,
+    azCenterDeg: state.skyDomeAzCenterDeg,
+    showConstellations: state.skyDomeShowConstellations,
+    showLabels: state.skyDomeShowLabels,
+    showGrid: state.skyDomeShowGrid,
+    showRadiants: state.skyDomeShowRadiants,
+    bodies,
+    radiants,
+    selectedTarget: state.skyDomeSelectedTarget
+  });
+
+  currentSkyDomeResult = {
+    stars: res.visibleStars,
+    bodies: res.visibleBodies,
+    starCount: res.starCount
+  };
+
+  const countEl = document.getElementById('skyDomeStarCount');
+  if (countEl) {
+    countEl.textContent = `${t('starfield.stars_count', { count: res.starCount })} · ≤${state.limitingMag.toFixed(1)}`;
+  }
+  const mobileCountEl = document.getElementById('skyDomeStarCountMobile');
+  if (mobileCountEl) {
+    mobileCountEl.textContent = `${res.starCount}★ ≤${state.limitingMag.toFixed(1)}`;
+  }
+}
+
+function openSkyDome(mode: SkyDomeMode = 'dome') {
+  state.selectedPlanet = null;
+  state.starfieldSelectedTarget = null;
+  state.skyDomeOpen = true;
+  state.skyDomeMode = mode;
+  state.skyDomeSelectedTarget = null;
+  render();
+}
+
 function drawPlanetStarfield() {
   if (!state.selectedPlanet) return;
   const canvas = document.getElementById('planetStarfieldCanvas') as HTMLCanvasElement | null;
@@ -354,7 +473,7 @@ function drawPlanetStarfield() {
 
   const res = renderStarfield(canvas, activePlanet, {
     fovDeg: state.starfieldFovDeg,
-    maxMag: 6.0,
+    maxMag: state.limitingMag,
     showLabels: state.starfieldShowLabels,
     showConstellationLines: state.starfieldShowLines,
     showReticle: true,
@@ -540,7 +659,7 @@ function render() {
   if (!root) return;
 
   // Prevent background page scrolling ("double scroll" bug) when any modal is open
-  const isAnyModalOpen = Boolean(state.selectedPlanet || state.searchOpen || state.tourModalOpen);
+  const isAnyModalOpen = Boolean(state.selectedPlanet || state.searchOpen || state.tourModalOpen || state.skyDomeOpen);
   if (isAnyModalOpen) {
     document.body.style.overflow = 'hidden';
     document.body.classList.add('overflow-hidden', 'modal-open');
@@ -717,20 +836,31 @@ function render() {
             ` : ''}
           </div>
 
-          <!-- Quick Stats & Tour Action -->
+          <!-- Quick Stats & Actions -->
           <div class="flex flex-col sm:items-end justify-between border-t sm:border-t-0 pt-3 sm:pt-0 border-[#30363d]/60 gap-2 text-xs shrink-0">
             <div class="flex items-center sm:flex-col sm:items-end justify-between w-full sm:w-auto gap-1 text-xs">
               <span class="text-[#8b949e]">${t('app.last_updated')}: ${state.forecast ? formatTime(state.forecast.lastUpdated) : '—'}</span>
               <span class="text-[#56d4dd] font-medium">${t('app.privacy_badge')}</span>
             </div>
-            <button
-              id="btnOpenTour"
-              title="${t('app.tour_tooltip')}"
-              class="w-full sm:w-auto flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500/20 to-amber-500/10 hover:from-amber-500/30 hover:to-amber-500/20 border border-amber-400/40 hover:border-amber-400/70 text-xs font-bold text-amber-300 hover:text-white transition cursor-pointer shadow-sm active:scale-95"
-            >
-              <span class="text-sm">💡</span>
-              <span>${t('app.tour_guide')}</span>
-            </button>
+            <div class="flex flex-col xs:flex-row sm:flex-col lg:flex-row items-stretch xs:items-center gap-1.5 w-full sm:w-auto">
+              <button
+                id="btnOpenSkyDomeHero"
+                type="button"
+                title="${t('sky_dome.button_tip')}"
+                class="w-full sm:w-auto flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-500/25 to-indigo-500/20 hover:from-sky-500/35 hover:to-indigo-500/30 border border-sky-400/45 hover:border-sky-400/75 text-xs font-bold text-sky-200 hover:text-white transition cursor-pointer shadow-sm active:scale-95"
+              >
+                <span class="text-sm">🌌</span>
+                <span>${t('sky_dome.button')}</span>
+              </button>
+              <button
+                id="btnOpenTour"
+                title="${t('app.tour_tooltip')}"
+                class="w-full sm:w-auto flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500/20 to-amber-500/10 hover:from-amber-500/30 hover:to-amber-500/20 border border-amber-400/40 hover:border-amber-400/70 text-xs font-bold text-amber-300 hover:text-white transition cursor-pointer shadow-sm active:scale-95"
+              >
+                <span class="text-sm">💡</span>
+                <span>${t('app.tour_guide')}</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -895,12 +1025,31 @@ function render() {
     <!-- Planet 10x10 Starfield Modal -->
     ${state.selectedPlanet ? renderPlanetModal() : ''}
 
+    <!-- Full-Screen 180° Sky Dome & Horizon Panorama Modal -->
+    ${state.skyDomeOpen ? renderSkyDomeModal({
+      mode: state.skyDomeMode,
+      azCenterDeg: state.skyDomeAzCenterDeg,
+      limitingMag: state.limitingMag,
+      showConstellations: state.skyDomeShowConstellations,
+      showLabels: state.skyDomeShowLabels,
+      showGrid: state.skyDomeShowGrid,
+      showRadiants: state.skyDomeShowRadiants,
+      controlsCollapsed: state.skyDomeControlsCollapsed,
+      timeOffsetHours: state.skyDomeTimeOffsetHours,
+      effectiveDate: getSkyDomeEffectiveDate(),
+      locationPlace: state.location.place,
+      starCount: currentSkyDomeResult?.starCount ?? 0,
+      selectedTarget: state.skyDomeSelectedTarget,
+      isFullscreen: isAppFullscreen()
+    }) : ''}
+
     <!-- Feature Tour Carousel Modal -->
     ${state.tourModalOpen ? renderTourModal(state.tourSlideIndex) : ''}
   `;
 
   drawMoonCanvas(state.moon);
   drawPlanetStarfield();
+  drawSkyDome();
   attachEventHandlers();
 }
 
@@ -1067,6 +1216,16 @@ function renderPlanetModal(): string {
                   : `🧭 ${t('starfield.orient_north_up').split('(')[0].trim()}`
               }</span>
             </button>
+
+            <!-- Expand to Full-Screen 180° Sky View -->
+            <button
+              id="btnOpenSkyDomeFromModal"
+              type="button"
+              class="px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer border bg-sky-500/15 text-sky-200 border-sky-400/40 hover:bg-sky-500/25"
+              title="${t('sky_dome.button_tip')}"
+            >
+              <span>🌌 ${t('sky_dome.button')}</span>
+            </button>
           </div>
 
           <div class="text-[11px] text-[#8b949e] font-mono hidden md:block">
@@ -1158,8 +1317,13 @@ function renderPlanetModal(): string {
                 <div class="p-2 rounded-xl bg-white/[0.02] border border-[#30363d]/40 min-w-0">
                   <span class="text-[10px] uppercase font-bold text-[#8b949e] block truncate">${isRadiant ? t('meteors.radiant_label') : t('starfield.title')}</span>
                   <span class="font-bold ${isRadiant ? 'text-sky-300' : 'text-amber-300'} text-sm truncate block">${isRadiant ? `${fovDeg}° Naked Eye` : (state.starfieldAperture === 'circular' ? `${fovDeg}° ◯ (${(fovDeg / 2).toFixed(1).replace(/\.0$/, '')}° r)` : `${fovDeg}° ▢ Sensor`)}</span>
-                  <span class="text-[10px] text-[#8b949e] block truncate">${isRadiant ? 'Constellation Window' : (state.starfieldAperture === 'circular' ? `${t('starfield.eyepiece')} (Mag ≤ 6.0)` : `${t('starfield.sensor')} (Mag ≤ 6.0)`)}</span>
+                  <span id="chipLimitingMag" class="text-[10px] text-[#8b949e] block truncate">${isRadiant ? 'Constellation Window' : (state.starfieldAperture === 'circular' ? `${t('starfield.eyepiece')}` : `${t('starfield.sensor')}`)} (Mag ≤ ${state.limitingMag.toFixed(1)})</span>
                 </div>
+              </div>
+
+              <!-- Shared Limiting Magnitude Control -->
+              <div class="px-3.5 py-2 bg-[#0d1117] rounded-xl border border-[#30363d]/60">
+                ${renderLimitingMagControl(state.limitingMag, 'starfieldMagSlider', 'starfieldMagValue', 'btnStarfieldMagPreset', true)}
               </div>
 
               <!-- Observation Time Scrubbing Toolbar -->
@@ -1523,6 +1687,249 @@ function attachEventHandlers() {
   };
   document.getElementById('btnOpenTour')?.addEventListener('click', openTour);
   document.getElementById('btnOpenTourFromList')?.addEventListener('click', openTour);
+
+  // Full-Screen 180° Sky Dome Launchers
+  document.getElementById('btnOpenSkyDomeHero')?.addEventListener('click', () => openSkyDome(state.skyDomeMode));
+  document.getElementById('btnOpenSkyDomeFromPlanets')?.addEventListener('click', () => openSkyDome(state.skyDomeMode));
+  document.getElementById('btnOpenSkyDomeFromModal')?.addEventListener('click', () => openSkyDome(state.skyDomeMode));
+
+  // Limiting Magnitude Shared Controls (Planet/Radiant Starfield Modal)
+  const applyLimitingMagLive = (rawMag: number) => {
+    state.limitingMag = clampLimitingMag(rawMag);
+    saveLimitingMag(state.limitingMag);
+    const fmt = state.limitingMag.toFixed(1);
+    const sfVal = document.getElementById('starfieldMagValue');
+    if (sfVal) sfVal.textContent = `≤ ${fmt}`;
+    const sdVal = document.getElementById('skyDomeMagValue');
+    if (sdVal) sdVal.textContent = `≤ ${fmt}`;
+    const chipMag = document.getElementById('chipLimitingMag');
+    if (chipMag && chipMag.textContent) {
+      chipMag.textContent = chipMag.textContent.replace(/Mag ≤ \d+(?:\.\d+)?/, `Mag ≤ ${fmt}`);
+    }
+    if (state.selectedPlanet) drawPlanetStarfield();
+    if (state.skyDomeOpen) drawSkyDome();
+  };
+
+  const starfieldMagSlider = document.getElementById('starfieldMagSlider') as HTMLInputElement | null;
+  starfieldMagSlider?.addEventListener('input', () => {
+    const val = parseFloat(starfieldMagSlider.value);
+    if (!isNaN(val)) applyLimitingMagLive(val);
+  });
+  starfieldMagSlider?.addEventListener('change', () => {
+    const val = parseFloat(starfieldMagSlider.value);
+    if (!isNaN(val)) {
+      state.limitingMag = clampLimitingMag(val);
+      saveLimitingMag(state.limitingMag);
+      render();
+    }
+  });
+  document.querySelectorAll<HTMLElement>('.btnStarfieldMagPreset').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const val = parseFloat(btn.getAttribute('data-mag') || '6.0');
+      if (!isNaN(val)) {
+        state.limitingMag = clampLimitingMag(val);
+        saveLimitingMag(state.limitingMag);
+        render();
+      }
+    });
+  });
+
+  // Full-Screen 180° Sky Dome Controls
+  document.getElementById('btnCloseSkyDome')?.addEventListener('click', () => {
+    state.skyDomeOpen = false;
+    state.skyDomeSelectedTarget = null;
+    render();
+  });
+  document.getElementById('btnSkyModeDome')?.addEventListener('click', () => {
+    state.skyDomeMode = 'dome';
+    state.skyDomeSelectedTarget = null;
+    render();
+  });
+  document.getElementById('btnSkyModeHorizon')?.addEventListener('click', () => {
+    state.skyDomeMode = 'horizon';
+    state.skyDomeSelectedTarget = null;
+    render();
+  });
+  document.getElementById('btnSkyDomeToggleControls')?.addEventListener('click', () => {
+    state.skyDomeControlsCollapsed = !state.skyDomeControlsCollapsed;
+    render();
+  });
+  document.getElementById('btnSkyDomeFullscreen')?.addEventListener('click', () => {
+    document.getElementById('btnToggleFullscreen')?.click();
+  });
+  document.getElementById('btnSkyDomeToggleLines')?.addEventListener('click', () => {
+    state.skyDomeShowConstellations = !state.skyDomeShowConstellations;
+    render();
+  });
+  document.getElementById('btnSkyDomeToggleLabels')?.addEventListener('click', () => {
+    state.skyDomeShowLabels = !state.skyDomeShowLabels;
+    render();
+  });
+  document.getElementById('btnSkyDomeToggleGrid')?.addEventListener('click', () => {
+    state.skyDomeShowGrid = !state.skyDomeShowGrid;
+    render();
+  });
+  document.getElementById('btnSkyDomeToggleRadiants')?.addEventListener('click', () => {
+    state.skyDomeShowRadiants = !state.skyDomeShowRadiants;
+    render();
+  });
+  const skyDomeMagSlider = document.getElementById('skyDomeMagSlider') as HTMLInputElement | null;
+  skyDomeMagSlider?.addEventListener('input', () => {
+    const val = parseFloat(skyDomeMagSlider.value);
+    if (!isNaN(val)) applyLimitingMagLive(val);
+  });
+  skyDomeMagSlider?.addEventListener('change', () => {
+    const val = parseFloat(skyDomeMagSlider.value);
+    if (!isNaN(val)) {
+      state.limitingMag = clampLimitingMag(val);
+      saveLimitingMag(state.limitingMag);
+      render();
+    }
+  });
+  document.querySelectorAll<HTMLElement>('.btnSkyDomeMagPreset').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const val = parseFloat(btn.getAttribute('data-mag') || '6.0');
+      if (!isNaN(val)) {
+        state.limitingMag = clampLimitingMag(val);
+        saveLimitingMag(state.limitingMag);
+        render();
+      }
+    });
+  });
+  document.querySelectorAll<HTMLElement>('.btnSkyDomeAz').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const az = parseFloat(btn.getAttribute('data-az') || '180');
+      if (!isNaN(az)) {
+        state.skyDomeAzCenterDeg = normalizeDeg360(az);
+        render();
+      }
+    });
+  });
+  document.querySelectorAll<HTMLElement>('.btnSkyDomeTimeStep').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const step = parseFloat(btn.getAttribute('data-step') || '0');
+      if (!isNaN(step)) {
+        state.skyDomeTimeOffsetHours += step;
+        render();
+      }
+    });
+  });
+  document.querySelectorAll<HTMLElement>('.btnSkyDomeTimePreset').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const preset = btn.getAttribute('data-time-preset');
+      if (preset === 'now') {
+        state.skyDomeTimeOffsetHours = 0;
+      } else if (preset === 'dusk') {
+        state.skyDomeTimeOffsetHours = state.sunEvents?.astroDusk
+          ? Math.round(((state.sunEvents.astroDusk.getTime() - state.currentDate.getTime()) / 3600000) * 10) / 10
+          : 6;
+      } else if (preset === '10pm') {
+        const target = new Date(state.currentDate);
+        target.setHours(22, 0, 0, 0);
+        let diffH = (target.getTime() - state.currentDate.getTime()) / 3600000;
+        if (diffH < -3) diffH += 24;
+        state.skyDomeTimeOffsetHours = Math.round(diffH * 10) / 10;
+      } else if (preset === '2am') {
+        const target = new Date(state.currentDate);
+        target.setHours(2, 0, 0, 0);
+        let diffH = (target.getTime() - state.currentDate.getTime()) / 3600000;
+        if (diffH < 0) diffH += 24;
+        state.skyDomeTimeOffsetHours = Math.round(diffH * 10) / 10;
+      } else if (preset === 'dawn') {
+        state.skyDomeTimeOffsetHours = state.sunEvents?.astroDawn
+          ? Math.round(((state.sunEvents.astroDawn.getTime() - state.currentDate.getTime()) / 3600000) * 10) / 10
+          : 12;
+      }
+      render();
+    });
+  });
+  document.getElementById('btnDeselectSkyDomeTarget')?.addEventListener('click', () => {
+    state.skyDomeSelectedTarget = null;
+    render();
+  });
+  document.getElementById('btnSkyDomeOpenEyepiece')?.addEventListener('click', (e) => {
+    const key = (e.currentTarget as HTMLElement).getAttribute('data-target-key') || '';
+    if (!key) return;
+    state.skyDomeOpen = false;
+    state.skyDomeSelectedTarget = null;
+    if (key.startsWith('radiant_')) {
+      openMeteorRadiantStarfield(key.replace('radiant_', ''));
+      return;
+    }
+    const allTargets = getAllSolarTargets(state);
+    const target = allTargets.find(item => item.key === key);
+    if (target) {
+      state.selectedPlanet = target;
+      state.starfieldTimeOffsetHours = state.skyDomeTimeOffsetHours;
+      state.starfieldTimeAnchorHours = state.skyDomeTimeOffsetHours;
+      state.starfieldSelectedTarget = null;
+      render();
+    } else {
+      render();
+    }
+  });
+
+  // 180° Sky Dome Canvas pointer drag-to-pan (Horizon mode) & tap-to-inspect
+  const skyDomeCanvas = document.getElementById('skyDomeCanvas') as HTMLCanvasElement | null;
+  if (skyDomeCanvas && state.skyDomeOpen) {
+    let dragging = false;
+    let moved = false;
+    let startX = 0;
+    let startAz = state.skyDomeAzCenterDeg;
+
+    skyDomeCanvas.addEventListener('pointerdown', (e: PointerEvent) => {
+      dragging = true;
+      moved = false;
+      startX = e.clientX;
+      startAz = state.skyDomeAzCenterDeg;
+      if (state.skyDomeMode === 'horizon') {
+        try { skyDomeCanvas.setPointerCapture(e.pointerId); } catch {}
+      }
+    });
+
+    skyDomeCanvas.addEventListener('pointermove', (e: PointerEvent) => {
+      if (!dragging || state.skyDomeMode !== 'horizon') return;
+      const dx = e.clientX - startX;
+      if (Math.abs(dx) > 5) moved = true;
+      if (!moved) return;
+      const rect = skyDomeCanvas.getBoundingClientRect();
+      const degPerPx = 180 / Math.max(200, rect.width);
+      state.skyDomeAzCenterDeg = normalizeDeg360(startAz - dx * degPerPx);
+      drawSkyDome();
+    });
+
+    const endSkyPointer = (e: PointerEvent) => {
+      if (!dragging) return;
+      const wasMoved = moved;
+      dragging = false;
+      moved = false;
+      if (wasMoved && state.skyDomeMode === 'horizon') {
+        render();
+        return;
+      }
+      if (!currentSkyDomeResult) return;
+      const rect = skyDomeCanvas.getBoundingClientRect();
+      const hit = hitTestSkyDome(
+        e.clientX - rect.left,
+        e.clientY - rect.top,
+        currentSkyDomeResult.stars,
+        currentSkyDomeResult.bodies
+      );
+      if (hit) {
+        state.skyDomeSelectedTarget = hit;
+        render();
+      } else if (state.skyDomeSelectedTarget) {
+        state.skyDomeSelectedTarget = null;
+        render();
+      }
+    };
+
+    skyDomeCanvas.addEventListener('pointerup', endSkyPointer);
+    skyDomeCanvas.addEventListener('pointercancel', () => {
+      dragging = false;
+      moved = false;
+    });
+  }
 
   const closeTour = () => {
     state.tourModalOpen = false;
@@ -1979,6 +2386,10 @@ window.addEventListener('keydown', (e) => {
     if (state.tourModalOpen) {
       state.tourModalOpen = false;
       render();
+    } else if (state.skyDomeOpen) {
+      state.skyDomeOpen = false;
+      state.skyDomeSelectedTarget = null;
+      render();
     } else if (state.selectedPlanet) {
       state.selectedPlanet = null;
       state.starfieldSelectedTarget = null;
@@ -2003,6 +2414,9 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('resize', () => {
   if (state.selectedPlanet) {
     drawPlanetStarfield();
+  }
+  if (state.skyDomeOpen) {
+    drawSkyDome();
   }
 });
 

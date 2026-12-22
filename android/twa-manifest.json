@@ -20,8 +20,8 @@
     "path": "./android.keystore",
     "alias": "android"
   },
-  "appVersionCode": 10,
-  "appVersion": "1.0.22",
+  "appVersionCode": 11,
+  "appVersion": "1.0.23",
   "generatorApp": "bubblewrap-cli",
   "webManifestUrl": "https://aacero.github.io/sky-oracle/manifest.json",
   "fallbackType": "webview",

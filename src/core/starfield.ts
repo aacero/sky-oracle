@@ -1008,7 +1008,7 @@ export function renderStarfield(
       ctx.moveTo(s.px - spikeLen, s.py);
       ctx.lineTo(s.px + spikeLen, s.py);
       ctx.moveTo(s.px, s.py - spikeLen);
-      ctx.lineTo(s.px + spikeLen, s.py);
+      ctx.lineTo(s.px, s.py + spikeLen);
       ctx.stroke();
     }
 

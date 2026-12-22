@@ -16,6 +16,24 @@ const STORAGE_KEY_LOCATION = 'skyoracle_location';
 const STORAGE_KEY_RECENTS = 'skyoracle_recents';
 const STORAGE_KEY_UNIT = 'skyoracle_temp_unit';
 const STORAGE_KEY_CARD_ORDER = 'skyoracle_card_order';
+const STORAGE_KEY_LIMITING_MAG = 'skyoracle_limiting_mag';
+
+export const DEFAULT_LIMITING_MAG = 6.0;
+export const MIN_LIMITING_MAG = 2.0;
+export const MAX_LIMITING_MAG = 6.0;
+
+export const LIMITING_MAG_PRESETS = [
+  { key: 'city', mag: 3.5, label: 'City' },
+  { key: 'suburb', mag: 4.5, label: 'Suburb' },
+  { key: 'rural', mag: 5.5, label: 'Rural' },
+  { key: 'dark', mag: 6.0, label: 'Dark' }
+] as const;
+
+export function clampLimitingMag(mag: number): number {
+  if (!Number.isFinite(mag)) return DEFAULT_LIMITING_MAG;
+  const clamped = Math.max(MIN_LIMITING_MAG, Math.min(MAX_LIMITING_MAG, mag));
+  return Math.round(clamped * 10) / 10;
+}
 
 // Legacy storage keys preserved for seamless migration of existing users
 const LEGACY_KEY_LOCATION = 'sky_tonight_location';
@@ -122,5 +140,24 @@ export function loadCardOrder(): DraggableCardId[] {
 export function saveCardOrder(order: DraggableCardId[]): void {
   try {
     localStorage.setItem(STORAGE_KEY_CARD_ORDER, JSON.stringify(order));
+  } catch {}
+}
+
+export function loadLimitingMag(): number {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_LIMITING_MAG);
+    if (raw !== null) {
+      const parsed = parseFloat(raw);
+      if (Number.isFinite(parsed)) {
+        return clampLimitingMag(parsed);
+      }
+    }
+  } catch {}
+  return DEFAULT_LIMITING_MAG;
+}
+
+export function saveLimitingMag(mag: number): void {
+  try {
+    localStorage.setItem(STORAGE_KEY_LIMITING_MAG, clampLimitingMag(mag).toFixed(1));
   } catch {}
 }
