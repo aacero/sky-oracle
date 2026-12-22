@@ -15,10 +15,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -47,9 +44,22 @@ jobs:
         with:
           path: './dist'
 
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Checkout Repository (for sitemap.xml)
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: public/sitemap.xml
+          sparse-checkout-cone-mode: false
 
       - name: Notify IndexNow
         continue-on-error: true
@@ -60,7 +70,7 @@ jobs:
           import json, os, urllib.request, urllib.error, xml.etree.ElementTree as ET
 
           key = os.environ["INDEXNOW_KEY"]
-          tree = ET.parse("dist/sitemap.xml")
+          tree = ET.parse("public/sitemap.xml")
           ns = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
           urls = [el.text.strip() for el in tree.findall(".//sm:loc", ns) if el.text]
           if not urls:
