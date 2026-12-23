@@ -22,6 +22,7 @@ import {
 export interface SkyDomeModalProps {
   mode: SkyDomeMode;
   azCenterDeg: number;
+  zoom: number;
   limitingMag: number;
   showConstellations: boolean;
   showLabels: boolean;
@@ -206,7 +207,7 @@ export function renderSkyDomeModal(props: SkyDomeModalProps): string {
       <div class="relative flex-1 min-h-0 w-full overflow-hidden">
         <canvas
           id="skyDomeCanvas"
-          class="w-full h-full block ${props.mode === 'horizon' ? 'cursor-grab active:cursor-grabbing touch-none' : 'cursor-crosshair'}"
+          class="w-full h-full block touch-none ${props.mode === 'horizon' || props.zoom > 1.01 ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'}"
         ></canvas>
 
         <!-- Minimal Mobile Readout Pill (top-left on <md or when controls collapsed) -->
@@ -216,11 +217,39 @@ export function renderSkyDomeModal(props: SkyDomeModalProps): string {
           <span id="skyDomeStarCountMobile">${props.starCount}★ ≤${props.limitingMag.toFixed(1)}</span>
         </div>
 
-        ${props.mode === 'horizon' ? `
-          <div class="pointer-events-none absolute top-2 right-2.5 px-2.5 py-1 rounded-full bg-black/65 backdrop-blur-sm border border-emerald-500/30 text-[10px] font-mono text-emerald-300">
-            ${t('sky_dome.drag_pan')}
+        <!-- Floating Zoom Controls (works on desktop wheel/trackpad pinch & mobile pinch-to-zoom) -->
+        <div class="absolute top-2 right-2.5 flex items-center gap-1 z-20">
+          ${props.mode === 'horizon' ? `
+            <div class="hidden sm:block pointer-events-none px-2.5 py-1 rounded-full bg-black/65 backdrop-blur-sm border border-emerald-500/30 text-[10px] font-mono text-emerald-300">
+              ${t('sky_dome.drag_pan')}
+            </div>
+          ` : ''}
+          <div class="flex items-center bg-black/70 backdrop-blur-sm border border-[#30363d]/85 rounded-xl p-0.5 shadow-lg">
+            <button
+              id="btnSkyDomeZoomOut"
+              type="button"
+              class="w-6 h-6 flex items-center justify-center rounded-lg text-sm font-bold text-[#e6edf3] hover:bg-white/10 active:scale-95 transition cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+              ${props.zoom <= 1.01 ? 'disabled' : ''}
+              title="Zoom Out (−)"
+              aria-label="Zoom out"
+            >−</button>
+            <button
+              id="btnSkyDomeZoomReset"
+              type="button"
+              class="px-1.5 h-6 flex items-center justify-center rounded-lg font-mono font-bold text-[11px] ${props.zoom > 1.01 ? 'text-amber-300 hover:bg-white/10' : 'text-[#8b949e]'} transition cursor-pointer"
+              title="Reset zoom to 1.0×"
+              aria-label="Reset zoom"
+            >${props.zoom.toFixed(1)}×</button>
+            <button
+              id="btnSkyDomeZoomIn"
+              type="button"
+              class="w-6 h-6 flex items-center justify-center rounded-lg text-sm font-bold text-[#e6edf3] hover:bg-white/10 active:scale-95 transition cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+              ${props.zoom >= 4.99 ? 'disabled' : ''}
+              title="Zoom In (+)"
+              aria-label="Zoom in"
+            >+</button>
           </div>
-        ` : ''}
+        </div>
 
         <!-- Floating Selected Target Inspector Card -->
         ${sel ? `

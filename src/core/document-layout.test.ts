@@ -457,6 +457,7 @@ describe('Document Structure & Layout Regressions', () => {
         renderSkyDomeModal({
           mode: 'horizon',
           azCenterDeg: 180,
+          zoom: 1.0,
           limitingMag: 5.5,
           showConstellations: true,
           showLabels: true,

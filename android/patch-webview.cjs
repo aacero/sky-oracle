@@ -334,7 +334,7 @@ public class LauncherActivity extends Activity {
         if (webView != null) {
             webView.evaluateJavascript(
                 "(function(){" +
-                "var b=document.querySelector('#btnClosePlanetModal,#btnCloseSearch,#btnCloseTourModal');" +
+                "var b=document.querySelector('#btnCloseSkyDome,#btnClosePlanetModal,#btnCloseSearch,#btnCloseTourModal');" +
                 "if(b){b.click();return 'closed';}" +
                 "return 'none';" +
                 "})()",

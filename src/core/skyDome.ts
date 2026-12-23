@@ -84,6 +84,48 @@ export interface SelectedSkyDomeTarget {
   isBelowHorizon: boolean;
 }
 
+export const SKY_DOME_MIN_ZOOM = 1.0;
+export const SKY_DOME_MAX_ZOOM = 5.0;
+
+export function clampSkyDomeZoom(zoom: number): number {
+  if (!Number.isFinite(zoom)) return SKY_DOME_MIN_ZOOM;
+  return Math.round(Math.max(SKY_DOME_MIN_ZOOM, Math.min(SKY_DOME_MAX_ZOOM, zoom)) * 100) / 100;
+}
+
+/**
+ * Clamps dome pan offsets (in CSS pixels from viewport center) so the sky dome remains reachable.
+ */
+export function clampDomePan(
+  panX: number,
+  panY: number,
+  zoom: number,
+  baseDomeRadius: number,
+  width: number,
+  height: number
+): { panX: number; panY: number } {
+  const z = clampSkyDomeZoom(zoom);
+  if (z <= 1.001) return { panX: 0, panY: 0 };
+  const effectiveR = baseDomeRadius * z;
+  const maxPanX = Math.max(0, effectiveR - Math.min(width * 0.25, baseDomeRadius * 0.35));
+  const maxPanY = Math.max(0, effectiveR - Math.min(height * 0.25, baseDomeRadius * 0.35));
+  return {
+    panX: Math.max(-maxPanX, Math.min(maxPanX, panX)),
+    panY: Math.max(-maxPanY, Math.min(maxPanY, panY))
+  };
+}
+
+/**
+ * Clamps horizon panorama vertical center altitude so the visible altitude window stays inside [-5°, 90°].
+ */
+export function clampHorizonAltCenter(altCenterDeg: number, zoom: number): number {
+  const z = clampSkyDomeZoom(zoom);
+  const fullSpan = 95 / z;
+  const minCenter = -5 + fullSpan / 2;
+  const maxCenter = 90 - fullSpan / 2;
+  if (!Number.isFinite(altCenterDeg)) return 42.5;
+  return Math.max(minCenter, Math.min(maxCenter, altCenterDeg));
+}
+
 export interface SkyDomeOptions {
   mode: SkyDomeMode;
   lat: number;
@@ -91,6 +133,10 @@ export interface SkyDomeOptions {
   date: Date;
   maxMag: number;
   azCenterDeg?: number;       // For 'horizon' mode (default: 180 = South)
+  altCenterDeg?: number;      // For 'horizon' mode when zoomed (default: 42.5)
+  zoom?: number;              // 1.0 (full 180°) .. 5.0 (zoomed detail)
+  panX?: number;              // Pixel X pan offset for 'dome' mode when zoomed
+  panY?: number;              // Pixel Y pan offset for 'dome' mode when zoomed
   showConstellations?: boolean;
   showLabels?: boolean;
   showGrid?: boolean;
@@ -104,12 +150,18 @@ export interface SkyDomeGeometry {
   mode: SkyDomeMode;
   width: number;
   height: number;
+  zoom: number;
   // Dome geometry
+  baseDomeRadius: number;
   cx: number;
   cy: number;
   domeRadius: number;
+  panX: number;
+  panY: number;
   // Horizon panorama geometry
   azCenterDeg: number;
+  altCenterDeg: number;
+  halfAzSpanDeg: number;
   left: number;
   right: number;
   top: number;
@@ -189,20 +241,30 @@ export function computeSkyDomeGeometry(
   azCenterDeg: number = 180,
   padTop: number = 28,
   padBottom: number = 28,
-  padX: number = 28
+  padX: number = 28,
+  zoom: number = 1.0,
+  panX: number = 0,
+  panY: number = 0,
+  altCenterDeg: number = 42.5
 ): SkyDomeGeometry {
+  const z = clampSkyDomeZoom(zoom);
   const availW = Math.max(120, width - padX * 2);
   const availH = Math.max(120, height - padTop - padBottom);
-  const domeRadius = Math.max(60, Math.min(availW, availH) / 2);
-  const cx = width / 2;
-  const cy = padTop + availH / 2;
+  const baseDomeRadius = Math.max(60, Math.min(availW, availH) / 2);
+  const clampedPan = clampDomePan(panX, panY, z, baseDomeRadius, width, height);
+  const domeRadius = baseDomeRadius * z;
+  const cx = width / 2 + clampedPan.panX;
+  const cy = padTop + availH / 2 + clampedPan.panY;
 
   const left = Math.max(14, padX - 8);
   const right = width - left;
   const top = Math.max(24, padTop + 4);
   const bottom = height - Math.max(26, padBottom);
-  const minAlt = -5;
-  const maxAlt = 90;
+  const fullAltSpan = 95 / z;
+  const clampedAltCenter = clampHorizonAltCenter(altCenterDeg, z);
+  const minAlt = clampedAltCenter - fullAltSpan / 2;
+  const maxAlt = clampedAltCenter + fullAltSpan / 2;
+  const halfAzSpanDeg = 90 / z;
   const plotW = Math.max(100, right - left);
   const plotH = Math.max(100, bottom - top);
   const horizonY = top + (maxAlt / (maxAlt - minAlt)) * plotH;
@@ -211,10 +273,16 @@ export function computeSkyDomeGeometry(
     mode,
     width,
     height,
+    zoom: z,
+    baseDomeRadius,
     cx,
     cy,
     domeRadius,
+    panX: clampedPan.panX,
+    panY: clampedPan.panY,
     azCenterDeg: normalizeDeg360(azCenterDeg),
+    altCenterDeg: clampedAltCenter,
+    halfAzSpanDeg,
     left,
     right,
     top,
@@ -248,14 +316,14 @@ export function projectHorizontal(
     return { px, py };
   }
 
-  // Horizon 180° panorama mode
+  // Horizon panorama mode (180° / zoom wide)
   const minAllowed = geom.minAlt - allowBelowMarginDeg;
-  if (altDeg < minAllowed || altDeg > 90) return null;
+  if (altDeg < minAllowed || altDeg > geom.maxAlt + allowBelowMarginDeg) return null;
   const diff = signedAzDiffDeg(azDeg, geom.azCenterDeg);
-  if (Math.abs(diff) > 90) return null;
+  if (Math.abs(diff) > geom.halfAzSpanDeg) return null;
 
-  // Looking outward at horizon: East is LEFT when facing North (az increases left-to-right!)
-  const px = geom.left + ((diff + 90) / 180) * geom.plotW;
+  // Looking outward at horizon: az increases left-to-right (East left facing S; West left facing N)
+  const px = geom.left + ((diff + geom.halfAzSpanDeg) / (2 * geom.halfAzSpanDeg)) * geom.plotW;
   const py = geom.top + ((geom.maxAlt - altDeg) / (geom.maxAlt - geom.minAlt)) * geom.plotH;
   return { px, py };
 }
@@ -279,14 +347,20 @@ export function getEclipticPoints(): { ra: number; dec: number }[] {
  * Star radius scaled for wide 180° view readability across mag -1.5 to 6.0.
  * Scales smoothly down on compact mobile screens so dense fields stay crisp.
  */
-export function starRadiusForDome(mag: number, isDomeMode: boolean, domeRadius: number = 300): number {
+export function starRadiusForDome(
+  mag: number,
+  isDomeMode: boolean,
+  domeRadius: number = 300,
+  zoom: number = 1.0
+): number {
   const sizeScale = isDomeMode ? Math.max(0.62, Math.min(1.0, domeRadius / 280)) : 1.0;
-  const base = Math.max(0.55, (6.25 - mag) * (isDomeMode ? 0.56 : 0.62)) * sizeScale;
-  return Math.min(isDomeMode ? 4.4 * sizeScale : 4.8, base);
+  const zoomBoost = Math.min(1.38, Math.pow(Math.max(1.0, zoom), 0.25));
+  const base = Math.max(0.55, (6.25 - mag) * (isDomeMode ? 0.56 : 0.62)) * sizeScale * zoomBoost;
+  return Math.min(isDomeMode ? 5.2 * sizeScale : 5.6, base);
 }
 
 /**
- * Checks if a label bounding box stays cleanly inside the visible sky aperture.
+ * Checks if a label bounding box stays cleanly inside the visible sky aperture and viewport.
  */
 function isBoxInSky(
   box: { x1: number; y1: number; x2: number; y2: number },
@@ -294,6 +368,14 @@ function isBoxInSky(
   margin: number = 5
 ): boolean {
   if (geom.mode === 'dome') {
+    if (
+      box.x1 < margin ||
+      box.x2 > geom.width - margin ||
+      box.y1 < margin ||
+      box.y2 > geom.height - margin
+    ) {
+      return false;
+    }
     const maxR = geom.domeRadius - margin;
     const maxR2 = maxR * maxR;
     const corners = [
@@ -309,11 +391,12 @@ function isBoxInSky(
     }
     return true;
   }
+  const bottomLimit = Math.min(geom.bottom - margin, geom.horizonY - 2);
   return (
     box.x1 >= geom.left + margin &&
     box.x2 <= geom.right - margin &&
     box.y1 >= geom.top + margin &&
-    box.y2 <= geom.horizonY - 2
+    box.y2 <= bottomLimit
   );
 }
 
@@ -471,7 +554,19 @@ export function getStarsInSkyDome(
   height: number
 ): { stars: SkyDomeStar[]; geometry: SkyDomeGeometry } {
   const azCenter = options.azCenterDeg ?? 180;
-  const geom = computeSkyDomeGeometry(options.mode, width, height, azCenter);
+  const geom = computeSkyDomeGeometry(
+    options.mode,
+    width,
+    height,
+    azCenter,
+    28,
+    28,
+    28,
+    options.zoom ?? 1.0,
+    options.panX ?? 0,
+    options.panY ?? 0,
+    options.altCenterDeg ?? 42.5
+  );
   const latR = options.lat * D2R;
   const sinLat = Math.sin(latR);
   const cosLat = Math.cos(latR);
@@ -501,7 +596,7 @@ export function getStarsInSkyDome(
       azCompass: formatCompassBearing(az),
       px: pt.px,
       py: pt.py,
-      radius: starRadiusForDome(mag, isDome, geom.domeRadius),
+      radius: starRadiusForDome(mag, isDome, geom.baseDomeRadius, geom.zoom),
       color: bvToColor(bv)
     });
   }
@@ -533,7 +628,11 @@ export function renderSkyDome(
     azCenter,
     options.mode === 'dome' ? 28 : 26,
     options.mode === 'dome' ? 28 : 32,
-    options.mode === 'dome' ? (isNarrow ? 22 : 30) : (isNarrow ? 12 : 20)
+    options.mode === 'dome' ? (isNarrow ? 22 : 30) : (isNarrow ? 12 : 20),
+    options.zoom ?? 1.0,
+    options.panX ?? 0,
+    options.panY ?? 0,
+    options.altCenterDeg ?? 42.5
   );
 
   const ctx = canvas.getContext('2d');
@@ -590,9 +689,12 @@ export function renderSkyDome(
     ctx.fill();
     ctx.clip();
 
-    // Subtle below-horizon ground band
-    ctx.fillStyle = 'rgba(12, 22, 32, 0.92)';
-    ctx.fillRect(geom.left, geom.horizonY, geom.plotW, geom.bottom - geom.horizonY);
+    // Subtle below-horizon ground band (when horizon is inside the vertical viewport)
+    if (geom.horizonY < geom.bottom) {
+      const bandTop = Math.max(geom.top, geom.horizonY);
+      ctx.fillStyle = 'rgba(12, 22, 32, 0.92)';
+      ctx.fillRect(geom.left, bandTop, geom.plotW, geom.bottom - bandTop);
+    }
   }
 
   // 3. Altitude / Azimuth Grid & Ecliptic
@@ -602,22 +704,27 @@ export function renderSkyDome(
     ctx.lineWidth = 0.9;
 
     if (isDome) {
-      // 30° and 60° altitude rings
-      for (const altRing of [30, 60]) {
+      // Altitude rings (finer intervals when zoomed in)
+      const altStep = geom.zoom >= 2.2 ? 15 : 30;
+      for (let altRing = altStep; altRing < 90; altRing += altStep) {
         const r = ((90 - altRing) / 90) * geom.domeRadius;
         ctx.beginPath();
         ctx.arc(geom.cx, geom.cy, r, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.font = '10px monospace';
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'bottom';
-        ctx.fillText(`${altRing}°`, geom.cx + 4, geom.cy - r - 2);
+        const labelY = geom.cy - r - 2;
+        if (labelY >= 12 && labelY <= cssHeight - 12 && geom.cx >= 0 && geom.cx <= cssWidth) {
+          ctx.font = '10px monospace';
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'bottom';
+          ctx.fillText(`${altRing}°`, geom.cx + 4, labelY);
+        }
       }
 
-      // Azimuth spokes every 30°
-      for (let az = 0; az < 360; az += 30) {
+      // Azimuth spokes (finer intervals when zoomed in)
+      const azStep = geom.zoom >= 2.2 ? 15 : 30;
+      for (let az = 0; az < 360; az += azStep) {
         const azR = az * D2R;
         const xOuter = geom.cx - geom.domeRadius * Math.sin(azR);
         const yOuter = geom.cy - geom.domeRadius * Math.cos(azR);
@@ -637,10 +744,11 @@ export function renderSkyDome(
       ctx.lineTo(geom.cx, geom.cy + 5);
       ctx.stroke();
     } else {
-      // Horizon panorama altitude grid lines
-      for (const altLine of [30, 60]) {
+      // Horizon panorama altitude grid lines (finer when zoomed in)
+      const altStep = geom.zoom >= 2.0 ? 15 : 30;
+      for (let altLine = altStep; altLine < 90; altLine += altStep) {
         const pt = projectHorizontal(altLine, geom.azCenterDeg, geom);
-        if (!pt) continue;
+        if (!pt || pt.py < geom.top || pt.py > geom.bottom) continue;
         ctx.beginPath();
         ctx.moveTo(geom.left, pt.py);
         ctx.lineTo(geom.right, pt.py);
@@ -653,16 +761,18 @@ export function renderSkyDome(
         ctx.fillText(`${altLine}°`, geom.left + 5, pt.py - 2);
       }
 
-      // Vertical azimuth grid lines every 30° relative to center
-      const startAz = Math.floor((geom.azCenterDeg - 90) / 30) * 30;
-      const endAz = geom.azCenterDeg + 90;
-      for (let az = startAz; az <= endAz + 30; az += 30) {
+      // Vertical azimuth grid lines (finer when zoomed in)
+      const azStep = geom.zoom >= 3.2 ? 10 : (geom.zoom >= 1.8 ? 15 : 30);
+      const startAz = Math.floor((geom.azCenterDeg - geom.halfAzSpanDeg) / azStep) * azStep;
+      const endAz = geom.azCenterDeg + geom.halfAzSpanDeg;
+      const lineBottom = Math.min(geom.bottom, geom.horizonY);
+      for (let az = startAz; az <= endAz + azStep; az += azStep) {
         const diff = signedAzDiffDeg(az, geom.azCenterDeg);
-        if (Math.abs(diff) > 90) continue;
-        const px = geom.left + ((diff + 90) / 180) * geom.plotW;
+        if (Math.abs(diff) > geom.halfAzSpanDeg) continue;
+        const px = geom.left + ((diff + geom.halfAzSpanDeg) / (2 * geom.halfAzSpanDeg)) * geom.plotW;
         ctx.beginPath();
         ctx.moveTo(px, geom.top);
-        ctx.lineTo(px, geom.horizonY);
+        ctx.lineTo(px, lineBottom);
         ctx.stroke();
       }
     }
@@ -718,14 +828,15 @@ export function renderSkyDome(
         ctx.moveTo(p1.px, p1.py);
         ctx.lineTo(p2.px, p2.py);
       } else {
-        // Horizon panorama: skip segments crossing the ±90° back-edge boundary
+        // Horizon panorama: skip segments wrapping across back hemisphere or far offscreen
         const d1 = signedAzDiffDeg(h1.az, geom.azCenterDeg);
         const d2 = signedAzDiffDeg(h2.az, geom.azCenterDeg);
         if (Math.abs(d1 - d2) > 90) continue;
-        if (Math.abs(d1) > 95 && Math.abs(d2) > 95) continue;
-        const x1 = geom.left + ((d1 + 90) / 180) * geom.plotW;
+        const edgeLimit = geom.halfAzSpanDeg + 25;
+        if (Math.abs(d1) > edgeLimit && Math.abs(d2) > edgeLimit) continue;
+        const x1 = geom.left + ((d1 + geom.halfAzSpanDeg) / (2 * geom.halfAzSpanDeg)) * geom.plotW;
         const y1 = geom.top + ((geom.maxAlt - h1.alt) / (geom.maxAlt - geom.minAlt)) * geom.plotH;
-        const x2 = geom.left + ((d2 + 90) / 180) * geom.plotW;
+        const x2 = geom.left + ((d2 + geom.halfAzSpanDeg) / (2 * geom.halfAzSpanDeg)) * geom.plotW;
         const y2 = geom.top + ((geom.maxAlt - h2.alt) / (geom.maxAlt - geom.minAlt)) * geom.plotH;
         ctx.moveTo(x1, y1);
         ctx.lineTo(x2, y2);
@@ -747,7 +858,7 @@ export function renderSkyDome(
     const pt = projectHorizontal(alt, az, geom);
     if (!pt) continue;
 
-    const radius = starRadiusForDome(mag, isDome, geom.domeRadius);
+    const radius = starRadiusForDome(mag, isDome, geom.baseDomeRadius, geom.zoom);
     const color = bvToColor(bv);
 
     // Subtle atmospheric extinction fade right near the horizon (< 5°)
@@ -1020,14 +1131,17 @@ export function renderSkyDome(
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
 
-    const maxLabels = isDome ? (isNarrow ? 16 : 24) : 28;
+    const maxLabels = isDome
+      ? Math.round((isNarrow ? 16 : 24) * Math.min(2.2, Math.sqrt(geom.zoom)))
+      : Math.round(28 * Math.min(2.2, Math.sqrt(geom.zoom)));
+    const labelMagCutoff = geom.zoom >= 3.2 ? 4.5 : (geom.zoom >= 1.9 ? 3.5 : 2.6);
+    const strictMagCutoff = geom.zoom >= 3.2 ? 3.5 : (geom.zoom >= 1.9 ? 2.5 : 1.8);
     let drawn = 0;
 
     for (let i = 0; i < visibleStars.length && drawn < maxLabels; i++) {
       const s = visibleStars[i];
-      if (!s.name || s.mag > 2.6 || s.name.includes(' ')) {
-        // Prefer proper single-word bright star names to keep the 180° view crisp
-        if (!s.name || s.mag > 1.8) continue;
+      if (!s.name || s.mag > labelMagCutoff || (s.name.includes(' ') && s.mag > strictMagCutoff)) {
+        continue;
       }
       const tw = ctx.measureText(s.name).width;
       const placed = placeLabelAvoidOverlap(s.px, s.py, s.radius, tw, 12, geom, labelBoxes, false);
@@ -1104,49 +1218,55 @@ export function renderSkyDome(
     }
     ctx.restore();
   } else {
-    // Horizon line & frame border
+    // Horizon line (only when visible inside vertical zoom window) & frame border
     ctx.save();
-    ctx.strokeStyle = 'rgba(52, 211, 153, 0.85)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(geom.left, geom.horizonY);
-    ctx.lineTo(geom.right, geom.horizonY);
-    ctx.stroke();
+    if (geom.horizonY >= geom.top && geom.horizonY <= geom.bottom) {
+      ctx.strokeStyle = 'rgba(52, 211, 153, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(geom.left, geom.horizonY);
+      ctx.lineTo(geom.right, geom.horizonY);
+      ctx.stroke();
+    }
 
     ctx.strokeStyle = 'rgba(48, 54, 61, 0.9)';
     ctx.lineWidth = 1;
     ctx.strokeRect(geom.left, geom.top, geom.plotW, geom.plotH);
 
-    // Compass ticks along the horizon strip
+    // Compass ticks along the horizon line (or pinned to bottom axis when zoomed high above horizon)
+    const tickY = Math.min(geom.bottom - 18, geom.horizonY);
     const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
     for (let i = 0; i < dirs.length; i++) {
       const az = i * 45;
       const diff = signedAzDiffDeg(az, geom.azCenterDeg);
-      if (Math.abs(diff) > 90) continue;
-      const px = geom.left + ((diff + 90) / 180) * geom.plotW;
+      if (Math.abs(diff) > geom.halfAzSpanDeg) continue;
+      const px = geom.left + ((diff + geom.halfAzSpanDeg) / (2 * geom.halfAzSpanDeg)) * geom.plotW;
       const isMajor = az % 90 === 0;
 
-      ctx.strokeStyle = isMajor ? 'rgba(52, 211, 153, 0.9)' : 'rgba(148, 163, 184, 0.55)';
-      ctx.lineWidth = isMajor ? 2 : 1;
-      ctx.beginPath();
-      ctx.moveTo(px, geom.horizonY - 4);
-      ctx.lineTo(px, geom.horizonY + 5);
-      ctx.stroke();
+      if (geom.horizonY >= geom.top && geom.horizonY <= geom.bottom) {
+        ctx.strokeStyle = isMajor ? 'rgba(52, 211, 153, 0.9)' : 'rgba(148, 163, 184, 0.55)';
+        ctx.lineWidth = isMajor ? 2 : 1;
+        ctx.beginPath();
+        ctx.moveTo(px, geom.horizonY - 4);
+        ctx.lineTo(px, geom.horizonY + 5);
+        ctx.stroke();
+      }
 
       ctx.font = isMajor ? 'bold 12px monospace' : 'bold 10px monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       ctx.fillStyle = az === 0 ? '#f87171' : (isMajor ? '#34d399' : '#cbd5e1');
-      ctx.fillText(dirs[i], px, geom.horizonY + 7);
+      ctx.fillText(dirs[i], px, tickY + 7);
     }
 
-    // Center facing indicator at top
+    // Center facing & FOV span indicator at top
     ctx.font = 'bold 10.5px monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
     ctx.fillStyle = '#38bdf8';
+    const fovWidth = Math.round(geom.halfAzSpanDeg * 2);
     ctx.fillText(
-      `▲ ZENITH · ${t('sky_dome.facing_center', { dir: formatCompassBearing(geom.azCenterDeg), deg: Math.round(geom.azCenterDeg) })}`,
+      `▲ ZENITH · ${t('sky_dome.facing_center', { dir: formatCompassBearing(geom.azCenterDeg), deg: Math.round(geom.azCenterDeg) })}${geom.zoom > 1.01 ? ` · ${fovWidth}° FOV` : ''}`,
       geom.left + geom.plotW / 2,
       geom.top - 5
     );

@@ -71,10 +71,14 @@ import {
   renderSkyDome,
   hitTestSkyDome,
   normalizeDeg360,
+  clampSkyDomeZoom,
+  clampDomePan,
+  clampHorizonAltCenter,
   SkyDomeMode,
   SkyDomeStar,
   SkyDomeBody,
   SkyDomeRadiant,
+  SkyDomeGeometry,
   SelectedSkyDomeTarget
 } from './core/skyDome.ts';
 import { renderSkyDomeModal, renderLimitingMagControl } from './ui/sky-dome-modal.ts';
@@ -90,7 +94,7 @@ import { renderDraggableDashboardCards, attachCardDragHandlers } from './ui/dash
 import { renderSearchResultsList, renderSearchModal } from './ui/search-modal.ts';
 import { getTourSlides, renderTourModal } from './ui/tour-modal.ts';
 
-export const APP_VERSION = '1.0.23';
+export const APP_VERSION = '1.0.24';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -141,6 +145,10 @@ interface AppState {
   skyDomeOpen: boolean;
   skyDomeMode: SkyDomeMode;
   skyDomeAzCenterDeg: number;
+  skyDomeAltCenterDeg: number;
+  skyDomeZoom: number;
+  skyDomePanX: number;
+  skyDomePanY: number;
   skyDomeShowConstellations: boolean;
   skyDomeShowLabels: boolean;
   skyDomeShowGrid: boolean;
@@ -184,6 +192,10 @@ const state: AppState = {
   skyDomeOpen: false,
   skyDomeMode: 'dome',
   skyDomeAzCenterDeg: initialLoc.lat >= 0 ? 180 : 0,
+  skyDomeAltCenterDeg: 42.5,
+  skyDomeZoom: 1.0,
+  skyDomePanX: 0,
+  skyDomePanY: 0,
   skyDomeShowConstellations: true,
   skyDomeShowLabels: true,
   skyDomeShowGrid: true,
@@ -378,7 +390,27 @@ let currentSkyDomeResult: {
   stars: SkyDomeStar[];
   bodies: SkyDomeBody[];
   starCount: number;
+  geometry: SkyDomeGeometry;
 } | null = null;
+
+function resetSkyDomeView() {
+  state.skyDomeZoom = 1.0;
+  state.skyDomePanX = 0;
+  state.skyDomePanY = 0;
+  state.skyDomeAltCenterDeg = 42.5;
+}
+
+function updateSkyDomeZoomHud() {
+  const resetBtn = document.getElementById('btnSkyDomeZoomReset');
+  if (resetBtn) {
+    resetBtn.textContent = `${state.skyDomeZoom.toFixed(1)}×`;
+    resetBtn.className = `px-1.5 h-6 flex items-center justify-center rounded-lg font-mono font-bold text-[11px] ${state.skyDomeZoom > 1.01 ? 'text-amber-300 hover:bg-white/10' : 'text-[#8b949e]'} transition cursor-pointer`;
+  }
+  const zoomOutBtn = document.getElementById('btnSkyDomeZoomOut') as HTMLButtonElement | null;
+  if (zoomOutBtn) zoomOutBtn.disabled = state.skyDomeZoom <= 1.01;
+  const zoomInBtn = document.getElementById('btnSkyDomeZoomIn') as HTMLButtonElement | null;
+  if (zoomInBtn) zoomInBtn.disabled = state.skyDomeZoom >= 4.99;
+}
 
 function getSkyDomeEffectiveDate(): Date {
   if (state.skyDomeTimeOffsetHours === 0) {
@@ -423,6 +455,10 @@ function drawSkyDome() {
     date: effectiveDate,
     maxMag: state.limitingMag,
     azCenterDeg: state.skyDomeAzCenterDeg,
+    altCenterDeg: state.skyDomeAltCenterDeg,
+    zoom: state.skyDomeZoom,
+    panX: state.skyDomePanX,
+    panY: state.skyDomePanY,
     showConstellations: state.skyDomeShowConstellations,
     showLabels: state.skyDomeShowLabels,
     showGrid: state.skyDomeShowGrid,
@@ -432,11 +468,18 @@ function drawSkyDome() {
     selectedTarget: state.skyDomeSelectedTarget
   });
 
+  state.skyDomePanX = res.geometry.panX;
+  state.skyDomePanY = res.geometry.panY;
+  state.skyDomeAltCenterDeg = res.geometry.altCenterDeg;
+
   currentSkyDomeResult = {
     stars: res.visibleStars,
     bodies: res.visibleBodies,
-    starCount: res.starCount
+    starCount: res.starCount,
+    geometry: res.geometry
   };
+
+  updateSkyDomeZoomHud();
 
   const countEl = document.getElementById('skyDomeStarCount');
   if (countEl) {
@@ -1029,6 +1072,7 @@ function render() {
     ${state.skyDomeOpen ? renderSkyDomeModal({
       mode: state.skyDomeMode,
       azCenterDeg: state.skyDomeAzCenterDeg,
+      zoom: state.skyDomeZoom,
       limitingMag: state.limitingMag,
       showConstellations: state.skyDomeShowConstellations,
       showLabels: state.skyDomeShowLabels,
@@ -1743,12 +1787,70 @@ function attachEventHandlers() {
   document.getElementById('btnSkyModeDome')?.addEventListener('click', () => {
     state.skyDomeMode = 'dome';
     state.skyDomeSelectedTarget = null;
+    resetSkyDomeView();
     render();
   });
   document.getElementById('btnSkyModeHorizon')?.addEventListener('click', () => {
     state.skyDomeMode = 'horizon';
     state.skyDomeSelectedTarget = null;
+    resetSkyDomeView();
     render();
+  });
+  const applySkyDomeZoomAt = (nextZoomRaw: number, anchorClientX?: number, anchorClientY?: number) => {
+    const canvasEl = document.getElementById('skyDomeCanvas') as HTMLCanvasElement | null;
+    const prevZoom = state.skyDomeZoom;
+    const nextZoom = clampSkyDomeZoom(nextZoomRaw);
+    if (Math.abs(nextZoom - prevZoom) < 0.001) return;
+
+    if (canvasEl && currentSkyDomeResult && anchorClientX !== undefined && anchorClientY !== undefined) {
+      const rect = canvasEl.getBoundingClientRect();
+      const px = anchorClientX - rect.left;
+      const py = anchorClientY - rect.top;
+      const g = currentSkyDomeResult.geometry;
+
+      if (state.skyDomeMode === 'dome') {
+        const relX = px - g.cx;
+        const relY = py - g.cy;
+        const ratio = nextZoom / prevZoom;
+        const nextPanX = state.skyDomePanX - relX * (ratio - 1);
+        const nextPanY = state.skyDomePanY - relY * (ratio - 1);
+        const clamped = clampDomePan(nextPanX, nextPanY, nextZoom, g.baseDomeRadius, g.width, g.height);
+        state.skyDomePanX = clamped.panX;
+        state.skyDomePanY = clamped.panY;
+      } else {
+        // Keep cursor's sky coordinate anchored in horizon panorama mode
+        const fx = (px - g.left) / g.plotW - 0.5;
+        const fy = 0.5 - (py - g.top) / g.plotH;
+        const prevAzSpan = 180 / prevZoom;
+        const nextAzSpan = 180 / nextZoom;
+        const cursorAz = state.skyDomeAzCenterDeg + fx * prevAzSpan;
+        state.skyDomeAzCenterDeg = normalizeDeg360(cursorAz - fx * nextAzSpan);
+
+        const prevAltSpan = 95 / prevZoom;
+        const nextAltSpan = 95 / nextZoom;
+        const cursorAlt = state.skyDomeAltCenterDeg + fy * prevAltSpan;
+        state.skyDomeAltCenterDeg = clampHorizonAltCenter(cursorAlt - fy * nextAltSpan, nextZoom);
+      }
+    }
+
+    state.skyDomeZoom = nextZoom;
+    if (nextZoom <= 1.001) {
+      state.skyDomePanX = 0;
+      state.skyDomePanY = 0;
+      state.skyDomeAltCenterDeg = 42.5;
+    }
+    drawSkyDome();
+  };
+
+  document.getElementById('btnSkyDomeZoomIn')?.addEventListener('click', () => {
+    applySkyDomeZoomAt(state.skyDomeZoom * 1.4);
+  });
+  document.getElementById('btnSkyDomeZoomOut')?.addEventListener('click', () => {
+    applySkyDomeZoomAt(state.skyDomeZoom / 1.4);
+  });
+  document.getElementById('btnSkyDomeZoomReset')?.addEventListener('click', () => {
+    resetSkyDomeView();
+    drawSkyDome();
   });
   document.getElementById('btnSkyDomeToggleControls')?.addEventListener('click', () => {
     state.skyDomeControlsCollapsed = !state.skyDomeControlsCollapsed;
@@ -1869,44 +1971,144 @@ function attachEventHandlers() {
     }
   });
 
-  // 180° Sky Dome Canvas pointer drag-to-pan (Horizon mode) & tap-to-inspect
+  // 180° Sky Dome Canvas: two-finger pinch-to-zoom, wheel/trackpad zoom, drag-to-pan & tap-to-inspect
   const skyDomeCanvas = document.getElementById('skyDomeCanvas') as HTMLCanvasElement | null;
   if (skyDomeCanvas && state.skyDomeOpen) {
-    let dragging = false;
+    const activePointers = new Map<number, { x: number; y: number }>();
     let moved = false;
+    let pinched = false;
     let startX = 0;
+    let startY = 0;
     let startAz = state.skyDomeAzCenterDeg;
+    let startAlt = state.skyDomeAltCenterDeg;
+    let startPanX = state.skyDomePanX;
+    let startPanY = state.skyDomePanY;
+    let pinchStartDist = 0;
+    let pinchStartZoom = state.skyDomeZoom;
+    let pinchMidX = 0;
+    let pinchMidY = 0;
+    let lastTapTime = 0;
+    let lastTapX = 0;
+    let lastTapY = 0;
+
+    const getPinchMetrics = () => {
+      const pts = Array.from(activePointers.values());
+      const dx = pts[1].x - pts[0].x;
+      const dy = pts[1].y - pts[0].y;
+      return {
+        dist: Math.max(10, Math.hypot(dx, dy)),
+        midX: (pts[0].x + pts[1].x) / 2,
+        midY: (pts[0].y + pts[1].y) / 2
+      };
+    };
 
     skyDomeCanvas.addEventListener('pointerdown', (e: PointerEvent) => {
-      dragging = true;
-      moved = false;
-      startX = e.clientX;
-      startAz = state.skyDomeAzCenterDeg;
-      if (state.skyDomeMode === 'horizon') {
-        try { skyDomeCanvas.setPointerCapture(e.pointerId); } catch {}
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try { skyDomeCanvas.setPointerCapture(e.pointerId); } catch {}
+
+      if (activePointers.size === 1) {
+        moved = false;
+        pinched = false;
+        startX = e.clientX;
+        startY = e.clientY;
+        startAz = state.skyDomeAzCenterDeg;
+        startAlt = state.skyDomeAltCenterDeg;
+        startPanX = state.skyDomePanX;
+        startPanY = state.skyDomePanY;
+      } else if (activePointers.size === 2) {
+        pinched = true;
+        moved = true;
+        const m = getPinchMetrics();
+        pinchStartDist = m.dist;
+        pinchStartZoom = state.skyDomeZoom;
+        pinchMidX = m.midX;
+        pinchMidY = m.midY;
       }
     });
 
     skyDomeCanvas.addEventListener('pointermove', (e: PointerEvent) => {
-      if (!dragging || state.skyDomeMode !== 'horizon') return;
+      if (!activePointers.has(e.pointerId)) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activePointers.size === 2 && pinchStartDist > 0) {
+        const m = getPinchMetrics();
+        const targetZoom = clampSkyDomeZoom(pinchStartZoom * (m.dist / pinchStartDist));
+        applySkyDomeZoomAt(targetZoom, pinchMidX, pinchMidY);
+        pinchMidX = m.midX;
+        pinchMidY = m.midY;
+        return;
+      }
+
+      if (activePointers.size !== 1 || pinched) return;
       const dx = e.clientX - startX;
-      if (Math.abs(dx) > 5) moved = true;
+      const dy = e.clientY - startY;
+      if (Math.hypot(dx, dy) > 6) moved = true;
       if (!moved) return;
+
       const rect = skyDomeCanvas.getBoundingClientRect();
-      const degPerPx = 180 / Math.max(200, rect.width);
-      state.skyDomeAzCenterDeg = normalizeDeg360(startAz - dx * degPerPx);
-      drawSkyDome();
+      if (state.skyDomeMode === 'horizon') {
+        const azSpan = 180 / state.skyDomeZoom;
+        const altSpan = 95 / state.skyDomeZoom;
+        state.skyDomeAzCenterDeg = normalizeDeg360(startAz - (dx / Math.max(200, rect.width)) * azSpan);
+        if (state.skyDomeZoom > 1.01) {
+          state.skyDomeAltCenterDeg = clampHorizonAltCenter(
+            startAlt + (dy / Math.max(160, rect.height)) * altSpan,
+            state.skyDomeZoom
+          );
+        }
+        drawSkyDome();
+      } else if (state.skyDomeZoom > 1.01 && currentSkyDomeResult) {
+        const g = currentSkyDomeResult.geometry;
+        const clamped = clampDomePan(startPanX + dx, startPanY + dy, state.skyDomeZoom, g.baseDomeRadius, g.width, g.height);
+        state.skyDomePanX = clamped.panX;
+        state.skyDomePanY = clamped.panY;
+        drawSkyDome();
+      }
     });
 
     const endSkyPointer = (e: PointerEvent) => {
-      if (!dragging) return;
-      const wasMoved = moved;
-      dragging = false;
-      moved = false;
-      if (wasMoved && state.skyDomeMode === 'horizon') {
-        render();
+      const wasTracked = activePointers.delete(e.pointerId);
+      if (!wasTracked) return;
+
+      if (activePointers.size === 1) {
+        // Re-anchor remaining finger so lifting one finger after a pinch doesn't jump
+        const [rem] = Array.from(activePointers.values());
+        startX = rem.x;
+        startY = rem.y;
+        startAz = state.skyDomeAzCenterDeg;
+        startAlt = state.skyDomeAltCenterDeg;
+        startPanX = state.skyDomePanX;
+        startPanY = state.skyDomePanY;
+        pinchStartDist = 0;
         return;
       }
+
+      if (activePointers.size > 0) return;
+
+      const wasPinched = pinched;
+      const wasMoved = moved;
+      pinched = false;
+      moved = false;
+      pinchStartDist = 0;
+
+      if (wasPinched || wasMoved) return;
+
+      // Double-tap / double-click toggles zoom between 1.0× and 2.2×
+      const nowMs = Date.now();
+      if (nowMs - lastTapTime < 300 && Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) < 28) {
+        lastTapTime = 0;
+        if (state.skyDomeZoom > 1.2) {
+          resetSkyDomeView();
+          drawSkyDome();
+        } else {
+          applySkyDomeZoomAt(2.2, e.clientX, e.clientY);
+        }
+        return;
+      }
+      lastTapTime = nowMs;
+      lastTapX = e.clientX;
+      lastTapY = e.clientY;
+
       if (!currentSkyDomeResult) return;
       const rect = skyDomeCanvas.getBoundingClientRect();
       const hit = hitTestSkyDome(
@@ -1925,10 +2127,15 @@ function attachEventHandlers() {
     };
 
     skyDomeCanvas.addEventListener('pointerup', endSkyPointer);
-    skyDomeCanvas.addEventListener('pointercancel', () => {
-      dragging = false;
-      moved = false;
-    });
+    skyDomeCanvas.addEventListener('pointercancel', endSkyPointer);
+
+    // Desktop mouse wheel & laptop trackpad pinch-to-zoom (browsers emit ctrlKey=true wheel events)
+    skyDomeCanvas.addEventListener('wheel', (e: WheelEvent) => {
+      e.preventDefault();
+      const sensitivity = e.ctrlKey ? 0.01 : 0.0022;
+      const factor = Math.exp(-e.deltaY * sensitivity);
+      applySkyDomeZoomAt(state.skyDomeZoom * factor, e.clientX, e.clientY);
+    }, { passive: false });
   }
 
   const closeTour = () => {

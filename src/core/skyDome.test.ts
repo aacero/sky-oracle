@@ -7,7 +7,10 @@ import {
   getEclipticPoints,
   hitTestSkyDome,
   renderSkyDome,
-  signedAzDiffDeg
+  signedAzDiffDeg,
+  clampSkyDomeZoom,
+  clampDomePan,
+  clampHorizonAltCenter
 } from './skyDome.ts';
 import { calculateLmst } from './starfield.ts';
 import { ALL_SKY_STARS } from './zodiacStars.ts';
@@ -191,5 +194,37 @@ describe('All-Sky Catalog & 180° Sky Dome Engine', () => {
     });
     expect(horizRes.starCount).toBeGreaterThan(50);
     expect(horizRes.starCount).toBeLessThan(domeRes.starCount);
+  });
+
+  it('clamps zoom, dome pan, and horizon altitude center accurately', () => {
+    expect(clampSkyDomeZoom(0.2)).toBe(1.0);
+    expect(clampSkyDomeZoom(9.0)).toBe(5.0);
+    expect(clampSkyDomeZoom(Number.NaN)).toBe(1.0);
+    expect(clampSkyDomeZoom(2.5)).toBe(2.5);
+
+    expect(clampDomePan(120, -80, 1.0, 260, 800, 600)).toEqual({ panX: 0, panY: 0 });
+    const panned = clampDomePan(9999, -9999, 2.5, 260, 800, 600);
+    expect(panned.panX).toBeLessThan(9999);
+    expect(panned.panY).toBeGreaterThan(-9999);
+
+    expect(clampHorizonAltCenter(42.5, 1.0)).toBe(42.5);
+    expect(clampHorizonAltCenter(-20, 2.0)).toBeCloseTo(18.75, 2);
+    expect(clampHorizonAltCenter(110, 2.0)).toBeCloseTo(66.25, 2);
+  });
+
+  it('narrows horizontal FOV and scales dome radius when zoomed in', () => {
+    const dome1x = computeSkyDomeGeometry('dome', 800, 600, 180, 28, 28, 28, 1.0);
+    const dome2x = computeSkyDomeGeometry('dome', 800, 600, 180, 28, 28, 28, 2.0, 40, -30);
+    expect(dome2x.domeRadius).toBeCloseTo(dome1x.domeRadius * 2, 3);
+    expect(dome2x.panX).toBe(40);
+    expect(dome2x.panY).toBe(-30);
+
+    const horiz1x = computeSkyDomeGeometry('horizon', 1000, 500, 180, 28, 28, 28, 1.0);
+    const horiz2x = computeSkyDomeGeometry('horizon', 1000, 500, 180, 28, 28, 28, 2.0, 0, 0, 30);
+    expect(horiz1x.halfAzSpanDeg).toBe(90);
+    expect(horiz2x.halfAzSpanDeg).toBe(45);
+    // An object 60° off-center is visible at 1x (180° span) but outside 2x (90° span)
+    expect(projectHorizontal(20, 120, horiz1x)).not.toBeNull();
+    expect(projectHorizontal(20, 120, horiz2x)).toBeNull();
   });
 });
